@@ -1,0 +1,670 @@
+*&---------------------------------------------------------------------*
+*& Report ZSSB_FIX_BP_TOKEN_TABLE
+*&---------------------------------------------------------------------*
+*&
+*&---------------------------------------------------------------------*
+report zssb_fix_bp_token_table.
+
+*********  Definitions *********
+class cl_report definition.
+  public section.
+    types:
+      begin of gy_voyado,
+        sync        type string,
+        guid        type string,
+        mainwebshop type string,
+        firstname   type string,
+        lastname    type string,
+        street      type string,
+        city        type string,
+        zipcode     type string,
+        country     type string,
+        email       type string,
+        mobilephone type string,
+      end of gy_voyado,
+
+      gyt_voyado type standard table of gy_voyado with default key.
+
+    data: gt_voyado type gyt_voyado.
+
+    methods:
+      constructor,
+      at_selection_screen_output,
+      start_of_selection,
+      end_of_selection,
+      hotspot_handler for event link_click of cl_salv_events_table
+        importing row
+                  column.
+
+  private section.
+    methods:
+      check_input,
+      get_data
+        returning value(rt_zupdt_bp_token) type zupdt_bp_token_t,
+      set_changed_fields
+        importing it_zupdt_bp_token        type zupdt_bp_token_t
+        returning value(rt_zupdt_bp_token) type zupdt_bp_token_t,
+      update_table
+        importing it_zupdt_bp_token type zupdt_bp_token_t,
+      convertguidin
+        importing id_guidin        type string
+        returning value(rd_bpguid) type bu_partner_guid,
+      convertguidout
+        importing id_guidin        type string
+        returning value(rd_bpguid) type string,
+      create_zupd_bp_token_from_par
+        importing id_bp_guid               type bu_partner_guid
+                  id_token                 type pca_mask_number
+                  id_refnr                 type zbilagnr
+                  id_store                 type zbutikk
+        returning value(rs_zupdt_bp_token) type zupdt_bp_token,
+      set_status
+        importing is_zupdt_bp_token        type zupdt_bp_token
+        returning value(rs_zupdt_bp_token) type zupdt_bp_token,
+      insert_table
+        importing is_zupdt_bp_token type zupdt_bp_token,
+      requestfromvoyado
+        importing id_bp_guid type string
+                  id_store   type zbutikk,
+      display.
+
+endclass.
+
+
+*********  Main program *********
+tables: zupdt_bp_token.
+data: go_report type ref to cl_report.
+
+
+
+********* Selection Screen *********
+selection-screen begin of block b1 with frame title text-001.
+parameters: r_chg radiobutton group rad user-command switch default 'X',
+            r_add radiobutton group rad,
+            r_chk radiobutton group rad.
+
+selection-screen end of block b1.
+
+selection-screen begin of block b2 with frame title text-002.
+parameters p_refnr  type zbilagnr modif id chg.
+parameters p_setsta type zupdt_bp_status modif id chg.
+parameters p_delpar as checkbox default space modif id chg.
+parameters p_delreq as checkbox default space modif id chg.
+selection-screen end of block b2.
+
+selection-screen begin of block b3 with frame title text-003.
+parameters p_guidin type string modif id add.
+parameters p_bpguid type bu_partner_guid modif id con.
+parameters p_token  type pca_mask_number modif id add.
+parameters p_refpud type zbilagnr modif id add.
+parameters p_store  type zbutikk modif id add.
+selection-screen end of block b3.
+
+selection-screen begin of block b4 with frame title text-004.
+parameters p_guichk type string modif id chk.
+parameters p_guiext type string modif id cho.
+parameters p_chksto type zbutikk modif id chk.
+selection-screen end of block b4.
+
+********* Events *********
+load-of-program.
+  create object go_report.
+
+at selection-screen output.
+  go_report->at_selection_screen_output( ).
+
+start-of-selection.
+  go_report->start_of_selection( ).
+
+
+end-of-selection.
+  go_report->end_of_selection( ).
+
+
+
+*********  Implementations *********
+class cl_report implementation.
+
+**** Public section ****
+  method constructor.
+  endmethod.
+
+
+  method at_selection_screen_output.
+
+    p_bpguid = me->convertguidin( p_guidin ).
+
+    p_guiext = me->convertguidout( p_guichk ).
+
+    loop at screen into data(ls_screen).
+      if ls_screen-group1 eq 'CON'.
+        if r_add is not initial.
+          ls_screen-input = 0.
+          ls_screen-active = 1.
+        else.
+          ls_screen-active = 0.
+        endif.
+      elseif ls_screen-group1 eq 'CHG'.
+        if r_chg is not initial.
+          ls_screen-active = 1.
+        else.
+          ls_screen-active = 0.
+        endif.
+      elseif ls_screen-group1 eq 'ADD'.
+        if r_add is not initial.
+          ls_screen-active = 1.
+        else.
+          ls_screen-active = 0.
+        endif.
+      elseif ls_screen-group1 eq 'CHO'.
+        if r_chk is not initial.
+          ls_screen-input = 0.
+          ls_screen-active = 1.
+        else.
+          ls_screen-active = 0.
+        endif.
+      elseif ls_screen-group1 eq 'CHK'.
+        if r_chk is not initial.
+          ls_screen-active = 1.
+        else.
+          ls_screen-active = 0.
+        endif.
+      endif.
+
+      modify screen from ls_screen.
+    endloop.
+
+  endmethod.
+
+
+  method start_of_selection.
+
+    me->check_input( ).
+
+  endmethod.
+
+
+  method end_of_selection.
+
+    if r_chg is not initial.
+
+      me->update_table( me->set_changed_fields( me->get_data( ) ) ).
+
+    elseif r_add is not initial. "r_add must be chosen.
+      me->insert_table( me->set_status( me->create_zupd_bp_token_from_par(
+                                          id_bp_guid = p_bpguid
+                                          id_token   = p_token
+                                          id_refnr   = p_refpud
+                                          id_store   = p_store
+                                        )
+                                       )
+     ).
+    elseif r_chk is not initial.
+
+      me->requestfromvoyado(
+          id_bp_guid = p_guichk
+          id_store   = p_chksto
+      ).
+      me->display( ).
+
+    endif.
+
+  endmethod.
+
+
+  method hotspot_handler.
+    data: lo_service      type ref to zco_business_partner_erpupdate,
+          ls_request      type zbusiness_partner_erpupdate_r2.
+    data(ls_row) = gt_voyado[ row ].
+
+    case column.
+      when 'SYNC'.
+
+        append initial line to ls_request-business_partner_erpupdate_req-business_partner_update_reques-business_partner_uuid
+          assigning field-symbol(<bp_guid>).
+        <bp_guid>-content = p_guichk.
+
+        ls_request-business_partner_erpupdate_req-business_partner_update_reques-main_webshop = ls_row-mainwebshop.
+
+        try.
+          create object lo_service.
+          lo_service->business_partner_erpupdate_req( ls_request ).
+        catch cx_ai_system_fault. " Application Integration: Technical Error
+          message 'Sync request to Voyado failed!' type 'I' display like 'E'.
+          return.
+        endtry.
+
+        commit work and wait.
+        message 'Sync requested successfully' type 'I'.
+
+    endcase.
+
+
+  endmethod.
+
+
+
+
+**** Private section ****
+
+  method check_input.
+
+    if r_chg is not initial.
+      if p_refnr is initial.
+        message 'Salesorder or bongnumber is mandatory' type 'S' display like 'E'.
+        leave list-processing.
+      endif.
+
+      if p_setsta is not initial and
+         p_setsta ne zcl_updt_bp_token=>gc_update_status_bp_missing and
+         p_setsta ne zcl_updt_bp_token=>gc_update_status_update_req and
+         p_setsta ne zcl_updt_bp_token=>gc_update_status_zinsusale  and
+         p_setsta ne zcl_updt_bp_token=>gc_update_status_updated.
+        message 'Status is invalid' type 'S' display like 'E'.
+        leave list-processing.
+      endif.
+    endif.
+
+    if r_add is not initial.
+
+      p_bpguid = me->convertguidin( p_guidin ). "In case enter has not been pressed first
+
+
+      if p_bpguid is initial.
+        message 'Partner GUID is mandatory' type 'S' display like 'E'.
+        leave list-processing.
+      endif.
+      if p_token is initial.
+        message 'Payment token is mandatory' type 'S' display like 'E'.
+        leave list-processing.
+      endif.
+      if p_refpud is initial.
+        message 'Salesorder or bongnumber is mandatory' type 'S' display like 'E'.
+        leave list-processing.
+      endif.
+      if p_store is initial.
+        message 'Main webshop is mandatory' type 'S' display like 'E'.
+        leave list-processing.
+      endif.
+
+
+      select single partner_guid
+        into @data(ld_check_guid)
+        from zupdt_bp_token
+       where partner_guid eq @p_bpguid
+         and token        eq @p_token
+         and refnr        eq @p_refpud.
+      if ld_check_guid is not initial.
+        message 'Entry allready exists, use change to update if needed' type 'S' display like 'E'.
+        leave list-processing.
+      endif.
+
+      clear: ld_check_guid.
+
+
+    endif.
+
+    if r_chk is not initial.
+      p_guiext = me->convertguidout( p_guichk ).
+
+      if p_chksto is initial.
+        message 'Main webshop is mandatory' type 'S' display like 'E'.
+        leave list-processing.
+      endif.
+    endif.
+
+
+  endmethod.
+
+
+
+  method get_data.
+
+    select * from zupdt_bp_token
+      into table rt_zupdt_bp_token
+     where refnr eq p_refnr.                            "#EC CI_NOFIRST
+
+
+  endmethod.
+
+
+
+  method set_changed_fields.
+
+    rt_zupdt_bp_token = it_zupdt_bp_token.
+
+    loop at rt_zupdt_bp_token assigning field-symbol(<updt_token>).
+
+      if p_setsta is not initial. " allready checked feasibility in check_input.
+        <updt_token>-status = p_setsta.
+      endif.
+
+      if p_delpar is not initial.
+        clear: <updt_token>-partner.
+      endif.
+
+      if p_delreq is not initial.
+        clear: <updt_token>-bprequestsent.
+      endif.
+
+    endloop.
+
+  endmethod.
+
+
+  method update_table.
+
+    if it_zupdt_bp_token[] is initial.
+      message 'Found no entries for refnr' type 'I' display like 'E'.
+      leave list-processing.
+    else.
+      update zupdt_bp_token from table it_zupdt_bp_token.
+      if sy-subrc eq 0.
+        message 'Entries were updated' type 'I'.
+        leave list-processing.
+      else.
+        message 'Update of table failed' type 'I' display like 'E'.
+        leave list-processing.
+      endif.
+    endif.
+
+  endmethod.
+
+
+  method convertguidin.
+    clear: rd_bpguid. "precaution.
+
+
+    if id_guidin ca '-'.
+      rd_bpguid = cl_soap_wsrmb_helper=>convert_uuid_hyphened_to_raw( id_guidin ).
+    else.
+      rd_bpguid = id_guidin.
+    endif.
+
+  endmethod.
+
+
+  method convertguidout.
+    clear: rd_bpguid. "precaution.
+
+
+    if id_guidin ca '-'.
+      rd_bpguid = id_guidin.
+    else.
+      data ld_guidin type sysuuid_x.
+      ld_guidin = id_guidin.
+      rd_bpguid = cl_soap_wsrmb_helper=>convert_uuid_raw_to_hyphened( ld_guidin ).
+    endif.
+
+  endmethod.
+
+
+  method create_zupd_bp_token_from_par.
+
+    clear: rs_zupdt_bp_token. " precaution
+
+    rs_zupdt_bp_token-partner_guid = id_bp_guid.
+    rs_zupdt_bp_token-token        = id_token.
+    rs_zupdt_bp_token-refnr        = id_refnr.
+    rs_zupdt_bp_token-butikk       = id_store.
+    rs_zupdt_bp_token-created_date = sy-datum.
+    rs_zupdt_bp_token-created_time = sy-uzeit.
+
+
+  endmethod.
+
+
+
+  method set_status.
+
+    clear: rs_zupdt_bp_token. " precaution
+
+    rs_zupdt_bp_token = is_zupdt_bp_token.
+
+    select single partner
+      into @rs_zupdt_bp_token-partner
+      from but000
+     where partner_guid eq @is_zupdt_bp_token-partner_guid.
+    if rs_zupdt_bp_token-partner is not initial.
+      rs_zupdt_bp_token-status = zcl_updt_bp_token=>gc_update_status_update_req.
+    else.
+      rs_zupdt_bp_token-status = zcl_updt_bp_token=>gc_update_status_bp_missing.
+    endif.
+
+  endmethod.
+
+
+
+  method insert_table.
+
+    insert zupdt_bp_token from is_zupdt_bp_token.
+    if sy-subrc eq 0.
+      if is_zupdt_bp_token-status eq zcl_updt_bp_token=>gc_update_status_update_req.
+        message 'BusinessPartner exists in SAP, registered for token update' type 'I'.
+        leave list-processing.
+      else.
+        message 'BusinessPartner not found in SAP, registered for sync' type 'I'.
+        leave list-processing.
+      endif.
+    else.
+      message 'Table insert failed!' type 'I' display like 'E'.
+      leave list-processing.
+    endif.
+  endmethod.
+
+
+  method requestfromvoyado.
+    data: lo_request type ref to zco_business_partner_by_elemen,
+          ls_output  type zbusiness_partner_by_elements2,
+          ls_voyado  type gy_voyado.
+
+    clear: gt_voyado[].
+
+    ls_output-business_partner_by_elements_q-business_partner_update_reques-business_partner_uuid-content = id_bp_guid.
+    ls_output-business_partner_by_elements_q-business_partner_update_reques-main_webshop = id_store.
+
+    try.
+
+        create object lo_request.
+
+        call method lo_request->business_partner_by_elements_q(
+          exporting
+            output = ls_output
+          importing
+            input  = data(ls_input) ).
+
+      catch cx_ai_system_fault.
+        message 'Request to Voyado failed!' type 'I' display like 'E'.
+        leave list-processing.
+    endtry.
+
+    ls_voyado-sync        = 'Press for sync'.
+    ls_voyado-guid        = id_bp_guid.
+    ls_voyado-mainwebshop = id_store.
+
+    loop at ls_input-business_partner_by_elements_q-info-value assigning field-symbol(<namedvalue>).
+
+      case <namedvalue>-name.
+        when 'firstName'.
+          if <namedvalue>-error_code is initial.
+            ls_voyado-firstname = <namedvalue>-content.
+          else.
+            ls_voyado-firstname = |<{ <namedvalue>-error_code }>|.
+          endif.
+        when 'lastName'.
+          if <namedvalue>-error_code is initial.
+            ls_voyado-lastname = <namedvalue>-content.
+          else.
+            ls_voyado-lastname = |<{ <namedvalue>-error_code }>|.
+          endif.
+        when 'street'.
+          if <namedvalue>-error_code is initial.
+            ls_voyado-street = <namedvalue>-content.
+          else.
+            ls_voyado-street = |<{ <namedvalue>-error_code }>|.
+          endif.
+        when 'city'.
+          if <namedvalue>-error_code is initial.
+            ls_voyado-city = <namedvalue>-content.
+          else.
+            ls_voyado-city = |<{ <namedvalue>-error_code }>|.
+          endif.
+        when 'zipCode'.
+          if <namedvalue>-error_code is initial.
+            ls_voyado-zipcode = <namedvalue>-content.
+          else.
+            ls_voyado-zipcode = |<{ <namedvalue>-error_code }>|.
+          endif.
+        when 'countryCode'.
+          if <namedvalue>-error_code is initial.
+            ls_voyado-country = <namedvalue>-content.
+          else.
+            ls_voyado-country = |<{ <namedvalue>-error_code }>|.
+          endif.
+        when 'email'.
+          if <namedvalue>-error_code is initial.
+            ls_voyado-email = <namedvalue>-content.
+          else.
+            ls_voyado-email = |<{ <namedvalue>-error_code }>|.
+          endif.
+        when 'mobilePhone'.
+          if <namedvalue>-error_code is initial.
+            ls_voyado-mobilephone = <namedvalue>-content.
+          else.
+            ls_voyado-mobilephone = |<{ <namedvalue>-error_code }>|.
+          endif.
+      endcase.
+
+    endloop.
+
+    append ls_voyado to gt_voyado.
+
+  endmethod.
+
+
+  method display.
+
+    data: salv_table   type ref to cl_salv_table,
+          salv_funct   type ref to cl_salv_functions,
+          salv_layout  type ref to cl_salv_layout,
+          key          type        salv_s_layout_key,
+          salv_columns type ref to cl_salv_columns,
+          salv_column  type ref to cl_salv_column,
+          salv_columnt type ref to cl_salv_column_table,
+          salv_events  type ref to cl_salv_events_table,
+          color        type LVC_S_COLO.
+
+
+    types: begin of ty_edit,
+             field_name  type lvc_fname,
+             long_text   type scrtext_l,
+             medium_text type scrtext_m,
+             small_text  type scrtext_s,
+           end of ty_edit.
+
+    data : lt_edit type table of ty_edit.
+
+    try .
+
+        call method cl_salv_table=>factory
+          importing
+            r_salv_table = salv_table
+          changing
+            t_table      = gt_voyado.
+
+      catch cx_salv_msg.
+
+    endtry.
+
+    lt_edit = value #( ( field_name  = 'SYNC'
+                         long_text   = 'Press for sync'
+                         medium_text = 'Press for sync'
+                         small_text  = 'Synchronize' )
+                       ( field_name  = 'GUID'
+                         long_text   = 'Partner GUID'
+                         medium_text = 'Partner GUID'
+                         small_text  = 'GUID'  )
+                       ( field_name  = 'MAINWEBSHOP'
+                         long_text   = 'Main Webshop'
+                         medium_text = 'Main Webshop'
+                         small_text  = 'Webshop'  )
+                       ( field_name  = 'FIRSTNAME'
+                         long_text   = 'First name'
+                         medium_text = 'First name'
+                         small_text  = 'First name'  )
+                       ( field_name  = 'LASTNAME'
+                         long_text   = 'Last name'
+                         medium_text = 'Last name'
+                         small_text  = 'Last name'  )
+                       ( field_name  = 'STREET'
+                         long_text   = 'Street'
+                         medium_text = 'Street'
+                         small_text  = 'Street'  )
+                       ( field_name  = 'CITY'
+                         long_text   = 'City'
+                         medium_text = 'City'
+                         small_text  = 'City'  )
+                       ( field_name  = 'ZIPCODE'
+                         long_text   = 'Postal code'
+                         medium_text = 'Postal code'
+                         small_text  = 'Postal code'  )
+                       ( field_name  = 'COUNTRY'
+                         long_text   = 'Country'
+                         medium_text = 'Country'
+                         small_text  = 'Country'  )
+                       ( field_name  = 'EMAIL'
+                         long_text   = 'Email'
+                         medium_text = 'Email'
+                         small_text  = 'Email'  )
+                       ( field_name  = 'MOBILEPHONE'
+                         long_text   = 'Mobile phone'
+                         medium_text = 'Mobile phone'
+                         small_text  = 'Mobile'  )
+                        ).
+
+
+    salv_funct = salv_table->get_functions( ).
+    salv_funct->set_all( abap_true ).
+
+    salv_columns = salv_table->get_columns( ).
+    salv_columns->set_optimize( 'X' ).
+    try.
+        salv_columnt ?= salv_columns->get_column( 'SYNC' ).
+        salv_columnt->set_cell_type( if_salv_c_cell_type=>hotspot ).
+
+        color-col = 7.
+        color-int = 1.
+        color-inv = 1.
+        salv_columnt->set_color( color ).
+
+        salv_events = salv_table->get_event( ).
+        set handler me->hotspot_handler for salv_events.
+      catch cx_salv_not_found.
+*     What to do?
+    endtry.
+
+    loop at lt_edit assigning field-symbol(<ls_edit>).
+
+      try.
+          salv_column ?= salv_columns->get_column( <ls_edit>-field_name ).
+          salv_column->set_long_text( <ls_edit>-long_text ).
+          salv_column->set_medium_text( <ls_edit>-medium_text ).
+          salv_column->set_short_text( <ls_edit>-small_text ).
+        catch cx_salv_not_found.
+*       So what?
+          continue.
+      endtry.
+
+    endloop.
+
+
+    salv_layout = salv_table->get_layout( ).
+    key-report = sy-repid.
+    salv_layout->set_key( key ).
+    salv_layout->set_save_restriction( if_salv_c_layout=>restrict_none ).
+* salv_layout->set_initial_layout( p_vari ).
+
+    salv_table->display( ).
+
+  endmethod.
+endclass.
